@@ -2,7 +2,7 @@
 
 Ein wöchentlicher KI-Agent, der mit Claude (Anthropic API) und Websuche mittelfristige Aktienideen (2–10 Wochen) recherchiert, sie gegen echte Marktdaten prüft und per Telegram meldet. Parallel handelt er automatisch in einem Alpaca-**Paper-Konto** (Fake-Geld). Antworten per Telegram („AAPL gekauft“, „TSMC zu riskant“) werden ausgewertet und fließen in die nächste Analyse ein.
 
-> **In English:** A weekly research agent. Claude (web search) proposes mid-term stock ideas, deterministic Python guardrails verify every idea against live market data, and results go to Telegram. An Alpaca paper account trades the verified US ideas automatically. Free-text feedback from Telegram is turned into structured decisions and fed back into the next run. Structured output via forced tool calls, 56 offline tests, no real money involved.
+> **In English:** A weekly research agent. Claude (web search) proposes mid-term stock ideas, deterministic Python guardrails verify every idea against live market data, and results go to Telegram. An Alpaca paper account trades the verified US ideas automatically. Free-text feedback from Telegram is turned into structured decisions and fed back into the next run. Structured output via forced tool calls, 64 offline tests, no real money involved.
 
 **Kein Finanzberatungs-Tool.** Das Projekt ist ein technisches Experiment. Es gibt keine Belege, dass die Ideen Rendite bringen. Der Agent führt keine Orders auf einem echten Konto aus.
 
@@ -54,7 +54,7 @@ Die Wochenlogik in Kürze:
 | Haltedauer | 14 bis 70 Tage |
 | Mindestkurs | 5 (keine Pennystocks) |
 
-Der Fall aus der Praxis ist in `tests/test_risk_guard.py::test_amd_case_is_rejected` nachgestellt. Alle Schwellen stehen in `config.yaml`. Der Paper-Handel läuft zusätzlich nur auf **verifizierten** Kursen. Ideen ohne verifizierbaren Kurs gehen mit Warnhinweis nur an Telegram.
+Der Fall aus der Praxis ist in `tests/test_risk_guard.py::test_amd_case_is_rejected` nachgestellt. Alle Schwellen stehen in `config.yaml`. Der Paper-Handel läuft zusätzlich nur auf **verifizierten** Kursen. Ideen ohne verifizierbaren Kurs gehen mit Warnhinweis nur an Telegram. Unterhalb von `paper_trading.min_confidence` kauft das Paper-Konto nicht, und offene Orders zählen als gehalten.
 
 **Bereits gehaltene Aktien werden nie erneut vorgeschlagen.** Das steht nicht nur im Prompt, sondern wird im Code erzwungen.
 
@@ -81,7 +81,7 @@ copy .env.example .env
 2. **Verbindung testen:** `python telegram_bot.py --test`
 3. **Probelauf ohne Orders und ohne Versand:** `python main.py run --dry-run`. Die Nachricht erscheint in der Konsole, der Lauf wird unter `data/logs/` protokolliert.
 4. **Echter Lauf:** `python main.py`
-5. **Automatisieren** (Pfade anpassen):
+5. **Optional automatisieren** (Pfade anpassen). Ohne diesen Schritt startet der Agent nur von Hand:
 
 ```bat
 schtasks /Create /SC WEEKLY /D FRI /ST 07:30 /TN "Agent Wochenlauf" /TR "\"C:\pfad\venv\Scripts\python.exe\" \"C:\pfad\main.py\""
@@ -105,10 +105,11 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-56 Tests laufen komplett offline mit einem simulierten Anthropic-Client: Risk-Guard-Regeln inklusive Praxisfall, strukturierte Ausgabe inklusive Zitat-Markup und `pause_turn`, Feedback-Auswertung, Zustand, Track Record, Telegram-Filter und ein End-to-End-Wochenlauf mit allen Fehlerpfaden. GitHub Actions führt sie bei jedem Push aus.
+64 Tests laufen komplett offline mit einem simulierten Anthropic-Client: Risk-Guard-Regeln inklusive Praxisfall, strukturierte Ausgabe inklusive Zitat-Markup und `pause_turn`, Feedback-Auswertung, Zustand, Track Record, Telegram-Filter und ein End-to-End-Wochenlauf mit allen Fehlerpfaden. GitHub Actions führt sie bei jedem Push aus.
 
 ## Bekannte Grenzen
 
+- **Kosten:** Ein Lauf kostet grob geschätzt 0,50 bis 1,50 $ API-Guthaben (Websuche und Tokens). Auch der Dry-Run ruft Claude auf. Der Agent wird deshalb derzeit von Hand gestartet.
 - **Keine Performance-Aussage.** Es gab keinen Backtest. Ob die Ideen besser sind als ein Indexfonds, ist offen. Der Track Record in `data/proposals.jsonl` soll das mit der Zeit zeigen.
 - **Kursdaten Europa** kommen von yfinance (inoffizielle Yahoo-Schnittstelle). Fällt sie aus, werden europäische Ideen als „nicht verifiziert“ markiert statt blind übernommen.
 - **Alpaca handelt nur US-Aktien.** Europäische Ideen gehen deshalb nur per Telegram raus.
@@ -129,7 +130,7 @@ state_store.py   Zustand in Dateien: Positionen, Entscheidungen, Track Record
 telegram_bot.py  Senden, Einsammeln, Aufteilen langer Nachrichten
 report.py        Aufbau der Telegram-Nachricht
 executor.py      Orders im Alpaca-Paper-Konto
-tests/           56 Offline-Tests
+tests/           64 Offline-Tests
 config.yaml      Schwellen und Einstellungen
 ```
 

@@ -119,3 +119,13 @@ def test_daily_loss_limit(config):
     bad = type("A", (), {"equity": "96000", "last_equity": "100000"})()
     assert rg.check_daily_loss_limit(ok, config) is False
     assert rg.check_daily_loss_limit(bad, config) is True
+
+
+def test_paper_execution_respects_confidence_and_prefers_highest(config):
+    config["paper_trading"]["min_confidence"] = 0.55
+    config["risk"]["max_new_orders_per_run"] = 2
+    ideas = [
+        {"symbol": s, "region": "US", "verified": True, "confidence": c}
+        for s, c in (("LOW", 0.54), ("OK", 0.55), ("MID", 0.6), ("TOP", 0.8))
+    ]
+    assert [p["symbol"] for p in rg.filter_for_paper_execution(ideas, config, set())] == ["TOP", "MID"]

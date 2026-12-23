@@ -99,7 +99,9 @@ def _finnhub_quote(symbol: str) -> dict | None:
             "source": "finnhub",
         }
     except requests.RequestException as e:
-        log.warning("Finnhub-Quote für %s nicht verfügbar: %s", symbol, e)
+        # Nicht die Exception selbst loggen: Ihre URL enthält den API-Key.
+        status = e.response.status_code if e.response is not None else "keine Antwort"
+        log.warning("Finnhub-Quote für %s nicht verfügbar: %s (%s)", symbol, type(e).__name__, status)
         return None
 
 

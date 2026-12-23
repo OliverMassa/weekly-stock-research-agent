@@ -60,6 +60,15 @@ def build_paths(config: dict) -> dict:
     }
 
 
+def try_order(fn, symbol: str, *args) -> dict:
+    """Eine abgelehnte Order darf weder die übrigen Orders noch Nachricht und Log verhindern."""
+    try:
+        return fn(*args)
+    except Exception as e:
+        log.warning("Paper-Order für %s fehlgeschlagen: %s", symbol, e)
+        return {"symbol": symbol, "status": "error", "reason": str(e)}
+
+
 def write_run_log(paths: dict, entry: dict) -> str:
     os.makedirs(paths["logs"], exist_ok=True)
     name = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%S") + ".json"
@@ -102,7 +111,16 @@ def process_inbox(config: dict, paths: dict, run_log: dict) -> None:
 
 def run_weekly(config: dict, paths: dict, dry_run: bool) -> None:
     run_log: dict = {"started_at": state_store.now_iso(), "dry_run": dry_run}
+    try:
+        _run_steps(config, paths, dry_run, run_log)
+    except Exception as e:
+        # Auch abgebrochene Läufe protokollieren, mit allem, was bis dahin feststand.
+        run_log["error"] = f"{type(e).__name__}: {e}"
+        write_run_log(paths, run_log)
+        raise
 
+
+def _run_steps(config: dict, paths: dict, dry_run: bool, run_log: dict) -> None:
     if risk_guard.check_kill_switch(str(BASE_DIR)):
         log.info("Kill-Switch (Datei STOP) aktiv. Kein Lauf.")
         return
@@ -110,6 +128,7 @@ def run_weekly(config: dict, paths: dict, dry_run: bool) -> None:
     paper = config["paper_trading"]["enabled"]
     client = None
     paper_held: set[str] = set()
+    pending_sells: set[str] = set()
     if paper:
         import executor  # lazy: Alpaca-Handelsclient nur, wenn gebraucht
 
@@ -117,7 +136,10 @@ def run_weekly(config: dict, paths: dict, dry_run: bool) -> None:
         if risk_guard.check_daily_loss_limit(client.get_account(), config):
             log.info("Tagesverlust-Limit des Paper-Kontos erreicht. Kein Lauf.")
             return
-        paper_held = set(executor.get_current_positions(client))
+        # Offene Kauforders zählen als gehalten, sonst würde ein zweiter Lauf doppelt kaufen.
+        open_orders = executor.get_open_order_symbols(client)
+        paper_held = set(executor.get_current_positions(client)) | open_orders["buy"]
+        pending_sells = open_orders["sell"]
 
     # --- Feedback
     if not dry_run:
@@ -161,19 +183,22 @@ def run_weekly(config: dict, paths: dict, dry_run: bool) -> None:
     paper_results = []
     if paper and not dry_run:
         for p in risk_guard.filter_for_paper_execution(accepted, config, paper_held):
-            paper_results.append(executor.execute_buy(client, p, p["real_price"], config))
+            paper_results.append(try_order(executor.execute_buy, p["symbol"], client, p, p["real_price"], config))
         for r in analysis["position_reviews"]:
-            if r["recommendation"] == "sell" and r["symbol"] in paper_held:
-                paper_results.append(executor.execute_sell(client, r["symbol"]))
+            if r["recommendation"] == "sell" and r["symbol"] in paper_held - pending_sells:
+                paper_results.append(try_order(executor.execute_sell, r["symbol"], client, r["symbol"]))
     run_log["paper_results"] = paper_results
 
     # --- Gleis B: Telegram fürs echte Konto
     excludes = state_store.load_excludes(paths["excludes"])
     buy_ideas = risk_guard.filter_for_notification(accepted, config, real_held, excludes)
+    min_confidence = config["notification"]["min_confidence"]
+    low_confidence = [p for p in accepted if p["confidence"] < min_confidence]
     real_reviews = [r for r in analysis["position_reviews"] if r["symbol"] in real_held]
     message = format_weekly_message(
         analysis["market_commentary"], buy_ideas, real_reviews,
         rejected_count=len(rejected), review_hold=config["notification"]["include_hold_reviews"],
+        low_confidence_count=len(low_confidence),
     )
     run_log["telegram_message"] = message
 
@@ -184,12 +209,16 @@ def run_weekly(config: dict, paths: dict, dry_run: bool) -> None:
         state_store.log_proposals(paths["proposals"], accepted)
 
     path = write_run_log(paths, run_log)
-    log.info("Lauf fertig: %d Paper-Orders, %d Ideen gesendet. Log: %s", len(paper_results), len(buy_ideas), path)
+    log.info("Lauf fertig: %d Paper-Orders, %d Ideen gesendet. Log: %s", sum(r["status"] == "submitted" for r in paper_results), len(buy_ideas), path)
 
 
 # ------------------------------------------------------------------- main
 
 def main() -> None:
+    # Umgeleitete Ausgabe nutzt unter Windows cp1252 und würde an Emojis scheitern.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     load_dotenv(BASE_DIR / ".env")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -214,8 +243,8 @@ def main() -> None:
         if not args.dry_run:
             try:
                 telegram_bot.send_message(f"⚠️ Agent-Lauf fehlgeschlagen: {type(e).__name__}: {str(e)[:300]}")
-            except Exception:
-                pass  # Telegram selbst kaputt: Fehler steht trotzdem in der Konsole
+            except Exception as alert_error:
+                log.error("Fehlermeldung konnte nicht per Telegram gesendet werden: %s", alert_error)
         sys.exit(1)
 
 

@@ -1,5 +1,6 @@
 """End-to-End-Test des Wochenlaufs mit simulierten Diensten (kein Netzwerk, keine Keys)."""
 
+import json
 import sys
 from types import SimpleNamespace
 
@@ -30,6 +31,7 @@ def env(tmp_path, monkeypatch, config):
     fake_executor = SimpleNamespace(
         get_trading_client=lambda: client,
         get_current_positions=lambda c: {"PAPERHELD": 3.0},
+        get_open_order_symbols=lambda c: {"buy": set(), "sell": set()},
         execute_buy=lambda c, p, price, cfg: orders.append(("buy", p["symbol"], price)) or {"symbol": p["symbol"], "status": "submitted"},
         execute_sell=lambda c, s: orders.append(("sell", s)) or {"symbol": s, "status": "submitted"},
     )
@@ -71,7 +73,7 @@ def env(tmp_path, monkeypatch, config):
     monkeypatch.setattr(main.telegram_bot, "get_new_messages", lambda off: ([{"text": "HELD gekauft, 2 Stück zu 50"}], 9))
     monkeypatch.setattr(main.telegram_bot, "send_message", lambda text: sent.append(text))
 
-    return SimpleNamespace(config=config, paths=paths, sent=sent, orders=orders)
+    return SimpleNamespace(config=config, paths=paths, sent=sent, orders=orders, executor=fake_executor)
 
 
 def test_full_weekly_run(env):
@@ -99,6 +101,31 @@ def test_full_weekly_run(env):
     assert logged == {"GOOD", "RHM.DE"}  # HELD wird nie erneut vorgeschlagen
     import os
     assert len(os.listdir(env.paths["logs"])) == 1
+
+
+def test_open_orders_prevent_duplicate_orders(env):
+    """Zweiter Lauf, bevor die Orders des ersten ausgeführt sind: weder doppelt kaufen noch doppelt verkaufen."""
+    env.executor.get_open_order_symbols = lambda c: {"buy": {"GOOD"}, "sell": {"PAPERHELD"}}
+    main.run_weekly(env.config, env.paths, dry_run=False)
+    assert env.orders == []
+    assert len(env.sent) == 1 and "🟢 GOOD" not in env.sent[0]
+
+
+def test_low_confidence_idea_is_neither_bought_nor_sent(env, monkeypatch):
+    low = [_proposal("GOOD", conf=0.47)]
+    monkeypatch.setattr(main.ai_analyst, "validate_with_real_data", lambda props, market, model: low)
+    main.run_weekly(env.config, env.paths, dry_run=False)
+    assert [o for o in env.orders if o[0] == "buy"] == []
+    assert "🟢" not in env.sent[0] and "1 Idee(n) lagen unter der Mindestkonfidenz" in env.sent[0]
+
+
+def test_rejected_order_does_not_abort_run(env):
+    def boom(*a):
+        raise RuntimeError("asset not tradable")
+
+    env.executor.execute_buy = boom
+    main.run_weekly(env.config, env.paths, dry_run=False)
+    assert env.orders == [("sell", "PAPERHELD")] and len(env.sent) == 1
 
 
 def test_dry_run_changes_nothing(env, capsys):
@@ -144,3 +171,9 @@ def test_failure_sends_telegram_alert(env, monkeypatch):
         main.main()
     assert exc.value.code == 1
     assert any("fehlgeschlagen" in m and "ValueError" in m for m in env.sent)
+
+    # Auch der abgebrochene Lauf hinterlässt einen Log, inklusive des schon ausgewerteten Feedbacks
+    logs = list((main.BASE_DIR / "data" / "logs").glob("*.json"))
+    assert len(logs) == 1
+    entry = json.loads(logs[0].read_text(encoding="utf-8"))
+    assert entry["error"] == "ValueError: kaputt" and entry["feedback"]["applied"]["added"] == ["HELD"]

@@ -52,11 +52,21 @@ def split_message(text: str, max_len: int = MAX_LEN) -> list[str]:
     return chunks
 
 
+def _request(http_method, api_method: str, **kwargs):
+    """HTTP-Aufruf, dessen Fehler nie die URL enthalten. In der URL steht der Bot-Token."""
+    try:
+        return http_method(f"{API}/bot{_token()}/{api_method}", **kwargs)
+    except requests.RequestException as e:
+        error = type(e).__name__
+    # Außerhalb des except-Blocks, damit die Original-Exception nicht im Traceback hängt.
+    raise RuntimeError(f"Telegram nicht erreichbar ({api_method}): {error}")
+
+
 def send_message(text: str) -> None:
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     for chunk in split_message(text):
-        resp = requests.post(
-            f"{API}/bot{_token()}/sendMessage",
+        resp = _request(
+            requests.post, "sendMessage",
             json={"chat_id": chat_id, "text": chunk},
             timeout=15,
         )
@@ -72,12 +82,13 @@ def get_new_messages(last_update_id: int) -> tuple[list[dict], int]:
     fremder Chats werden übersprungen. Gibt (Nachrichten, neuer Offset) zurück.
     """
     own_chat = str(os.environ["TELEGRAM_CHAT_ID"])
-    resp = requests.get(
-        f"{API}/bot{_token()}/getUpdates",
+    resp = _request(
+        requests.get, "getUpdates",
         params={"offset": last_update_id + 1, "timeout": 0},
         timeout=20,
     )
-    resp.raise_for_status()
+    if not resp.ok:
+        raise RuntimeError(f"Telegram-Abruf fehlgeschlagen (HTTP {resp.status_code}): {resp.text}")
 
     messages, new_offset = [], last_update_id
     for u in resp.json().get("result", []):

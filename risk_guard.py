@@ -94,10 +94,16 @@ def apply_realism_checks(proposals: list[dict], market_data: dict, config: dict)
 
 
 def filter_for_paper_execution(proposals: list[dict], config: dict, held_paper: set[str]) -> list[dict]:
-    """Nur verifizierte US-Ticker, die nicht schon gehalten werden. Nie auf unverifizierter Basis handeln."""
+    """
+    Nur verifizierte US-Ticker ab Mindestkonfidenz, die nicht schon gehalten werden, höchste Konfidenz
+    zuerst. Nie auf unverifizierter Basis handeln.
+    """
+    min_confidence = config["paper_trading"]["min_confidence"]
     limit = config["risk"]["max_new_orders_per_run"]
     out = []
-    for p in proposals:
+    for p in sorted(proposals, key=lambda x: x["confidence"], reverse=True):
+        if p["confidence"] < min_confidence:
+            continue
         if p["symbol"] in held_paper or p.get("region") != "US" or not p.get("verified"):
             continue
         out.append(p)

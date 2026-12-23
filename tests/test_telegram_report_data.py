@@ -1,6 +1,8 @@
+import traceback
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 import data_fetcher
 import telegram_bot as tg
@@ -38,12 +40,38 @@ def test_get_new_messages_filters_commands_and_foreign_chats(monkeypatch):
         {"update_id": 7, "message": {"text": "Spam von Fremden", "chat": {"id": 999}}},
         {"update_id": 8, "message": {"chat": {"id": 111}}},  # z.B. Foto ohne Text
     ]}
-    fake = SimpleNamespace(raise_for_status=lambda: None, json=lambda: updates)
+    fake = SimpleNamespace(ok=True, json=lambda: updates)
     monkeypatch.setattr(tg.requests, "get", lambda *a, **k: fake)
 
     messages, offset = tg.get_new_messages(4)
     assert [m["text"] for m in messages] == ["AAPL gekauft"]
     assert offset == 8  # auch ignorierte Updates zählen, sonst werden sie ewig neu geliefert
+
+
+@pytest.mark.parametrize("call", [lambda: tg.send_message("hi"), lambda: tg.get_new_messages(0)])
+def test_network_errors_do_not_leak_token(monkeypatch, call):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "GEHEIM")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+
+    def boom(url, **k):
+        raise requests.ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(tg.requests, "post", boom)
+    monkeypatch.setattr(tg.requests, "get", boom)
+    with pytest.raises(RuntimeError) as exc:
+        call()
+    assert "GEHEIM" not in "".join(traceback.format_exception(exc.value))
+
+
+def test_finnhub_error_does_not_leak_key(monkeypatch, caplog):
+    monkeypatch.setenv("FINNHUB_API_KEY", "GEHEIM")
+
+    def boom(url, params, timeout):
+        raise requests.ConnectionError(f"{url}?token={params['token']}")
+
+    monkeypatch.setattr(data_fetcher.requests, "get", boom)
+    assert data_fetcher._finnhub_quote("AAPL") is None
+    assert "nicht verfügbar" in caplog.text and "GEHEIM" not in caplog.text
 
 
 # ---------- Bericht ----------

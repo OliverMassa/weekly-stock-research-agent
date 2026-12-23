@@ -8,8 +8,8 @@ ALPACA_PAPER=true gesetzt ist (Standard).
 import os
 
 from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import OrderSide, TimeInForce
-from alpaca.trading.requests import MarketOrderRequest
+from alpaca.trading.enums import OrderSide, QueryOrderStatus, TimeInForce
+from alpaca.trading.requests import GetOrdersRequest, MarketOrderRequest
 
 from risk_guard import calc_position_size
 
@@ -21,6 +21,15 @@ def get_trading_client() -> TradingClient:
 
 def get_current_positions(client: TradingClient) -> dict[str, float]:
     return {p.symbol: float(p.qty) for p in client.get_all_positions()}
+
+
+def get_open_order_symbols(client: TradingClient) -> dict[str, set[str]]:
+    """Symbole mit offenen, noch nicht (vollständig) ausgeführten Orders: {"buy": {...}, "sell": {...}}."""
+    orders = client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN, limit=500))  # Standard wären nur 50
+    return {
+        "buy": {o.symbol for o in orders if o.side == OrderSide.BUY},
+        "sell": {o.symbol for o in orders if o.side == OrderSide.SELL},
+    }
 
 
 def execute_buy(client: TradingClient, proposal: dict, price: float, config: dict) -> dict:

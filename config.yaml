@@ -30,6 +30,7 @@ risk:
 
 paper_trading:
   enabled: true                 # handelt automatisch, unabhängig von deinem Feedback
+  min_confidence: 0.55          # darunter kein Paper-Kauf; unabhängig von der Telegram-Schwelle einstellbar
 
 # Telegram-Ideen fürs echte Konto
 notification:

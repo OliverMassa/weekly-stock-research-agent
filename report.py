@@ -15,6 +15,7 @@ def format_weekly_message(
     reviews: list[dict],
     rejected_count: int = 0,
     review_hold: bool = True,
+    low_confidence_count: int = 0,
 ) -> str:
     parts = ["📅 Wochenanalyse"]
     if commentary:
@@ -44,6 +45,9 @@ def format_weekly_message(
         parts.append("Diese Woche keine hinreichend überzeugende Kaufidee.")
     if rejected_count:
         parts.append(f"ℹ️ {rejected_count} Idee(n) wurden von den Plausibilitätsregeln verworfen (Details im Log).")
+
+    if low_confidence_count:
+        parts.append(f"ℹ️ {low_confidence_count} Idee(n) lagen unter der Mindestkonfidenz (Details im Log).")
 
     parts.append(
         "💬 Antworte in normaler Sprache, z.B. „AAPL gekauft, 5 Stück zu 210“ oder „TSMC zu riskant“. "
