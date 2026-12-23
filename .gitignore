@@ -1,0 +1,23 @@
+# Geheimnisse
+.env
+
+# Persönliche Depot- und Feedbackdaten, Logs
+data/
+STOP
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# Dateien aus früheren Versionen, die noch im Arbeitsordner liegen können
+/real_positions.yaml
+/feedback.yaml
+/feedback_log.jsonl
+/telegram_offset.json
+/trade_republic_excludes.yaml
+/logs/
+.env.*
+!.env.example

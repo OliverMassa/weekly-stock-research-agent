@@ -1,0 +1,42 @@
+# ============================================================
+# Konfiguration. Hier stehen nur harte Regeln und Technik.
+# WIE Aktien gesucht und bewertet werden, steht in den Prompts (ai_analyst.py).
+# ============================================================
+
+claude_model: claude-sonnet-4-6
+
+research:
+  max_new_candidates: 6      # höchstens so viele neue Ideen pro Lauf
+  max_web_searches: 12       # Kostenbremse für die Websuche
+  min_price: 5.0             # keine Pennystocks (Kurs in Landeswährung)
+  min_horizon_days: 14       # mittelfristig: mindestens 2 Wochen
+  max_horizon_days: 70       # höchstens 10 Wochen
+
+# Realitätscheck gegen echte Marktdaten (siehe risk_guard.assess_proposal)
+validation:
+  max_price_deviation_pct: 10   # angenommener Kurs darf höchstens so weit vom echten abweichen
+  max_target_upside_pct: 30     # absolute Obergrenze für das Kursziel
+  max_weekly_upside_pct: 4      # Kursziel-Obergrenze pro Woche Haltedauer (14 Tage -> max. +8%)
+  min_pct_change_30d: -15       # stärker gefallen in 30 Tagen = Momentum verloren
+  min_pct_change_5d: -8
+
+# Gilt nur fürs Alpaca-Paper-Konto
+risk:
+  max_position_pct: 0.10        # höchstens 10% des Kontowerts pro Position
+  max_new_orders_per_run: 3
+  max_daily_loss_pct: 0.03      # Notbremse
+  allow_short_selling: false
+  allow_margin: false
+
+paper_trading:
+  enabled: true                 # handelt automatisch, unabhängig von deinem Feedback
+
+# Telegram-Ideen fürs echte Konto
+notification:
+  min_confidence: 0.55          # Lernphase niedrig; später z.B. 0.75 bis 0.85
+  max_per_run: 5                # später auf 1-2 senken
+  allow_unverified: true        # Ideen ohne verifizierten Kurs werden mit Warnhinweis gesendet
+  include_hold_reviews: true
+
+state:
+  dir: data                     # relativ zum Projektordner, nicht im Git-Repo
